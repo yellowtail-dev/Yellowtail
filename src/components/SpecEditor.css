@@ -1,0 +1,148 @@
+/*
+ * Fills the fixed frame from App; overflow hidden keeps sizing bounded so RDG handles scrollbars.
+ * Row header column uses frozen:true; column letters use RDG sticky header cells.
+ */
+.spec-editor-viewport {
+  height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.fill-grid {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  box-sizing: border-box;
+}
+
+/*
+ * 通常セルは矢印（既定）カーソル＋テキスト選択なし（Excel 風）。
+ * 編集中のテキスト入力はカーソルをテキスト用に戻す。
+ */
+.fill-grid [role='gridcell'] {
+  cursor: default;
+  user-select: none;
+}
+
+.fill-grid .rdg-editor-container:has(.spec-cell-editor) {
+  overflow: visible;
+  z-index: 5;
+}
+
+.spec-cell-editor {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  padding: 2px 5px;
+  resize: none;
+  font: inherit;
+  line-height: 1.35;
+  border: 1px solid #168179;
+  background: var(--bg);
+  color: var(--text-h);
+  cursor: text;
+  user-select: text;
+}
+
+/* A〜列: 見出しラベルクリックで縦列選択（リサイズハンドルは除外） */
+.spec-column-header-label {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  cursor: default;
+  user-select: none;
+}
+
+/*
+ * ヘッダ行の左端「#」セル（行番号列ヘッダ）は選択・クリックを抑止。
+ * 右端の列リサイズハンドルだけ操作可能にする。
+ */
+.fill-grid [role='row'] [role='columnheader']:first-child {
+  pointer-events: none;
+}
+
+.fill-grid [role='row'] [role='columnheader']:first-child [class*='rdg-resize-handle'] {
+  pointer-events: auto;
+}
+
+/* react-data-grid: widen column resize hit area at header boundaries */
+.fill-grid [class*='rdg-resize-handle'] {
+  inline-size: 16px;
+  z-index: 4;
+}
+
+/* Row height: drag handle under row-number cell (Excel-like) */
+.spec-row-resize-handle {
+  flex-shrink: 0;
+  height: 6px;
+  margin-block-end: -3px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.spec-row-resize-handle:hover {
+  background-color: color-mix(in srgb, var(--rdg-selection-color, hsl(207 100% 50%)) 35%, transparent);
+}
+
+/* Range movement begins on the outside edge of the selected data cells. */
+.fill-grid .spec-range-cell {
+  position: relative;
+  --spec-range-line: var(--rdg-selection-color, hsl(207 100% 50%));
+}
+
+[data-spec-range-edge] {
+  position: absolute;
+  z-index: 1;
+  cursor: move;
+  border: solid var(--spec-range-line);
+  border-width: 0;
+}
+
+[data-spec-range-edge='top'],
+[data-spec-range-edge='bottom'] {
+  inset-inline: 0;
+  block-size: 5px;
+}
+
+[data-spec-range-edge='top'] {
+  inset-block-start: 0;
+  border-block-start-width: 2px;
+}
+
+[data-spec-range-edge='bottom'] {
+  inset-block-end: 0;
+  border-block-end-width: 2px;
+}
+
+[data-spec-range-edge='left'],
+[data-spec-range-edge='right'] {
+  inset-block: 0;
+  inline-size: 5px;
+}
+
+[data-spec-range-edge='left'] {
+  inset-inline-start: 0;
+  border-inline-start-width: 2px;
+}
+
+[data-spec-range-edge='right'] {
+  inset-inline-end: 0;
+  border-inline-end-width: 2px;
+}
+
+[data-spec-move-preview] {
+  position: absolute;
+  inset: 0;
+  outline: 2px dashed var(--spec-range-line);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--spec-range-line) 12%, transparent);
+  pointer-events: none;
+}
