@@ -1,6 +1,8 @@
 # YellowTail のライセンスと第三者表記
 
-YellowTail 本体は MIT License で提供します。著作権表示と許諾条件は
+Copyright 2026 tk-adachi
+
+YellowTail 本体は Apache License 2.0 で提供します。許諾条件は
 リポジトリのルートおよびビルド出力の `LICENSE` に記載しています。
 
 ## Web 版の再配布

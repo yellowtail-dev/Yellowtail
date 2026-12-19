@@ -1,11 +1,15 @@
 # YellowTail
 
+[![CI](https://github.com/yellowtail-dev/Yellowtail/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yellowtail-dev/Yellowtail/actions/workflows/ci.yml)
+[![License Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Releases](https://img.shields.io/badge/releases-GitHub-181717?logo=github)](https://github.com/yellowtail-dev/Yellowtail/releases)
+
 表計算ソフトで管理されがちな仕様書やテスト仕様書を、表形式のまま編集し、差分を確認しやすいテキスト形式（`.ytl`）で Git 管理するための Web エディタです。
 
 - **Web 版**: https://yellowtail-nine.vercel.app/
 - **サンプル仕様書**: [public/sample.ytl](public/sample.ytl)
 - **ファイル形式仕様**: [YellowTail Format v0](docs/ytl-format.md)
-- **ライセンス**: [MIT License](LICENSE)（第三者表記: [public/NOTICE.md](public/NOTICE.md)）
+- **ライセンス**: [Apache License 2.0](LICENSE)（第三者表記: [public/NOTICE.md](public/NOTICE.md)）
 
 > [!WARNING]
 > **0.x 系は開発版です。** 1.0 の正式リリースまでは、同じ `@ver 0` でもファイル形式や動作に互換性のない変更が入ることがあります。更新前に原本を Git などで保管し、リリースノートを確認してください。更新後はコピーで読み込みと再保存を試し、差分を確認してから原本を更新してください。
@@ -95,7 +99,9 @@ YellowTail の Web 版では、**ブラウザー内の下書き**と **`.ytl` �
 
 ## ライセンス
 
-YellowTail 本体には [MIT License](LICENSE) が適用されます。第三者のコードと素材については [権利表記](public/NOTICE.md) を参照してください。
+Copyright 2026 tk-adachi
+
+YellowTail 本体には [Apache License 2.0](LICENSE) が適用されます。第三者のコードと素材については [権利表記](public/NOTICE.md) を参照してください。
 
 ## 開発・作業時の資料
 
@@ -104,3 +110,11 @@ YellowTail 本体には [MIT License](LICENSE) が適用されます。第三者
 検証は `npm test`、`npm run lint`、`npm run build` で行います。
 
 `npm run test:coverage` で分岐網羅率（C1）を測定できます。表の `% Branch` 列で全体とファイル別の値を確認し、`reports/coverage/index.html` から各ファイルの未通過分岐を辿れます。対象はテスト・型宣言を除く `src` 配下の TypeScript（TSX を含む）で、テストから読み込まれないファイルも含みます。
+
+## 継続的インテグレーションとリリース確認
+
+main 向けの PR と main への push で Ubuntu と Windows の Node.js 24 を使い、lint、テスト、ビルド、配布ファイルを検証します。分岐網羅率に合格ラインは設けていません。カバレッジの HTML レポートは各実行から14日間ダウンロードできます。
+
+ローカルでは `npm ci` と `npm run build` の後に `node .github/scripts/verify-release.mjs` を実行します。個人情報の検査はメール形式やローカルパスなどのパターンに限られます。公開前には画像や履歴も目視で確認してください。
+
+リリース前に GitHub Actions の **Release Check** で予定タグ（例 `v0.1.0`）を入力します。Ubuntu の Node.js 22 で再検証し、タグとパッケージのバージョンが一致することを確認します。`0.0.0` は開発用の仮バージョンです。`v` で始まるタグを push したときも実行します。タグ作成と GitHub Releases への公開は手動です。
