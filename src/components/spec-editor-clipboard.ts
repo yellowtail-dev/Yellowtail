@@ -49,7 +49,7 @@ export type ClipboardActionContext = {
 
 export type ClipboardKeyDownInput = {
   key: string
-  mode: 'SELECT' | 'EDIT'
+  mode: 'ACTIVE' | 'EDIT'
   ctrlOrMeta: boolean
   rowIdx: number
   colFromArgs: number | null
@@ -397,7 +397,7 @@ export function handleGridClipboardKeyDown(
   if (ch !== 'c' && ch !== 'v' && ch !== 'x') {
     return null
   }
-  if (input.mode !== 'SELECT') {
+  if (input.mode !== 'ACTIVE') {
     return null
   }
 

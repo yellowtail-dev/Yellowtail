@@ -1,6 +1,5 @@
 import { useUnsavedWarning } from './use-unsaved-warning'
 import {
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type UIEvent,
   useCallback,
@@ -15,13 +14,14 @@ import {
   type CellKeyDownArgs,
   type CellKeyboardEvent,
   type CellMouseArgs,
-  type CellSelectArgs,
+  type CellMouseEvent,
   type Column,
   type ColumnWidths,
   type DataGridHandle,
-  type RenderCellProps,
-  type RenderEditCellProps,
-  type RenderHeaderCellProps,
+  type PositionChangeArgs,
+  type RenderCellContentProps,
+  type RenderEditCellContentProps,
+  type RenderHeaderCellContentProps,
   type RowsChangeData,
 } from 'react-data-grid'
 import './SpecEditor.css'
@@ -86,7 +86,7 @@ type SpecEditorProps = {
   /** 貼り付けで必要ならグリッド表示サイズを拡張（行・列の最小件数）。 */
   onEnsureDisplaySize?: (minRows: number, minCols: number) => string | void
   onRowHeightChange?: (rowIndex: number, heightPx: number) => void
-  /** セル編集以外（SELECT）で Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y */
+  /** セル編集以外（ACTIVE）で Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y */
   undoRedo?: {
     canUndo: boolean
     canRedo: boolean
@@ -123,6 +123,10 @@ function EditingArea({ rawValue, row, col, onEditingHeight, registerEditingCell,
 function focusEditor(editor: HTMLTextAreaElement | null) {
   editor?.focus()
   editor?.select()
+}
+
+function getRowKey(row: GridRow) {
+  return row.__rowNumber
 }
 
 /** @deprecated 互換用。`GridSelection` のセル選択と同じ形。 */
@@ -163,7 +167,7 @@ export function SpecEditor({
   const latestDataRef = useRef(data)
   const latestDocumentIdRef = useRef<string | number>(documentId)
   const editingCellRef = useRef<{ row: number; col: number } | null>(null)
-  /** 列見出し（A〜）クリック直後の `selectCell` で単一セル扱いに上書きされないようにする */
+  /** 列見出し（A〜）クリック直後の `setActivePosition` で単一セル扱いに上書きされないようにする */
   const columnHeaderSelectRef = useRef<number | null>(null)
   const expandThrottleRef = useRef({ bottom: 0, right: 0 })
 
@@ -222,7 +226,7 @@ export function SpecEditor({
     },
     onMoveRange: (next) => {
       columnHeaderSelectRef.current = null
-      gridRef.current?.selectCell({ rowIdx: next.row0, idx: next.col0 + 1 }, { shouldFocusCell: true })
+      gridRef.current?.setActivePosition({ rowIdx: next.row0, idx: next.col0 + 1 }, { shouldFocus: true })
       setSelection({ kind: 'range', ...next })
     },
   })
@@ -373,12 +377,12 @@ export function SpecEditor({
     [visibleColCount],
   )
 
-  const handleSelectedCellChange = useCallback(
-    (args: CellSelectArgs<GridRow>) => {
+  const handleActivePositionChange = useCallback(
+    (args: PositionChangeArgs<GridRow>) => {
       const { rowIdx, column } = args
       const pendingCol = columnHeaderSelectRef.current
       columnHeaderSelectRef.current = null
-      if (rowIdx < 0) {
+      if (rowIdx < 0 || !column) {
         setSelection(null)
         setIsEditing(false)
         return
@@ -391,6 +395,7 @@ export function SpecEditor({
       }
       if (dataCol === null) {
         setSelection(null)
+        setIsEditing(false)
         return
       }
       if (pendingCol !== null && rowIdx === 0 && dataCol === pendingCol) {
@@ -399,11 +404,12 @@ export function SpecEditor({
         return
       }
       setSelection({ kind: 'cell', row: rowIdx, col: dataCol })
+      setIsEditing(false)
     },
     [dataColumnIndex],
   )
 
-  const wrapRenderEditCell = useCallback((props: RenderEditCellProps<GridRow>) => {
+  const wrapRenderEditCell = useCallback((props: RenderEditCellContentProps<GridRow>) => {
     const { row, column, onRowChange, onClose, rowIdx } = props
     const original = Object.hasOwn(row, column.key) ? String(row[column.key] ?? '') : ''
     const value = original.replace(/\r\n?/g, '\n')
@@ -445,7 +451,7 @@ export function SpecEditor({
         setIsEditing(false)
         const nextRow = rowIdx + (event.shiftKey ? -1 : 1)
         if (nextRow < 0 || nextRow >= displayRowCount) onClose(true)
-        else gridRef.current?.selectCell({ idx: column.idx, rowIdx: nextRow }, { shouldFocusCell: true })
+        else gridRef.current?.setActivePosition({ idx: column.idx, rowIdx: nextRow }, { shouldFocus: true })
       }}
     />
   }, [dataColumnIndex, displayRowCount, registerEditingCell])
@@ -472,7 +478,7 @@ export function SpecEditor({
       editable: false,
       resizable: true,
       frozen: true,
-      renderCell: ({ row }: RenderCellProps<GridRow>) => {
+      renderCell: ({ row }: RenderCellContentProps<GridRow>) => {
         const rowIdx = Number(row.__rowNumber) - 1
         const w = colWidths.get(GRID_ROW_HEADER_COL_KEY) ?? DEFAULT_WIDTH
         const rowSel = activeSelection?.kind === 'row' && activeSelection.row === rowIdx
@@ -532,7 +538,7 @@ export function SpecEditor({
         cellClass: 'spec-range-cell',
         resizable: true,
         width: colWidths.get(index) ?? DEFAULT_WIDTH,
-        renderHeaderCell: (headerProps: RenderHeaderCellProps<GridRow>) => (
+        renderHeaderCell: (headerProps: RenderHeaderCellContentProps<GridRow>) => (
           <div
             tabIndex={headerProps.tabIndex}
             className="spec-column-header-label"
@@ -550,7 +556,7 @@ export function SpecEditor({
                   return
                 }
                 try {
-                  gridRef.current?.selectCell({ rowIdx: 0, idx: index + 1 }, { shouldFocusCell: true })
+                  gridRef.current?.setActivePosition({ rowIdx: 0, idx: index + 1 }, { shouldFocus: true })
                 } finally {
                   if (columnHeaderSelectRef.current === index) {
                     columnHeaderSelectRef.current = null
@@ -563,7 +569,7 @@ export function SpecEditor({
           </div>
         ),
         renderEditCell: wrapRenderEditCell,
-        renderCell: ({ row, rowIdx }: RenderCellProps<GridRow>) => {
+        renderCell: ({ row, rowIdx }: RenderCellContentProps<GridRow>) => {
           const cellSel = activeSelection?.kind === 'cell' && activeSelection.row === rowIdx && activeSelection.col === index
           const colSel = activeSelection?.kind === 'column' && activeSelection.col === index
           const rowSel = activeSelection?.kind === 'row' && activeSelection.row === rowIdx
@@ -647,22 +653,24 @@ export function SpecEditor({
     return Math.max(baseHeight, editingHeight?.row === rowIdx ? editingHeight.height : 0)
   }
 
-  const handleCellClick = (args: CellMouseArgs<GridRow>, event: MouseEvent) => {
+  const handleCellClick = (args: CellMouseArgs<GridRow>, event: CellMouseEvent) => {
     if (event.detail >= 2) {
       return
     }
     columnHeaderSelectRef.current = null
-    args.selectCell(false)
+    args.setActivePosition()
     const col = dataColumnIndex(args.column.key)
     setSelection(col === null ? { kind: 'row', row: args.rowIdx } : { kind: 'cell', row: args.rowIdx, col })
     setIsEditing(false)
   }
 
-  const handleCellDoubleClick = (args: CellMouseArgs<GridRow>) => {
+  const handleCellDoubleClick = (args: CellMouseArgs<GridRow>, event: CellMouseEvent) => {
     if (args.column.key === ROW_NUMBER_KEY) {
+      event.preventGridDefault()
       return
     }
-    args.selectCell(true)
+    event.preventGridDefault()
+    args.setActivePosition({ enableEditor: true })
     setIsEditing(true)
   }
 
@@ -711,7 +719,7 @@ export function SpecEditor({
       }
       const key = event.key.toLowerCase()
 
-      if (args.mode === 'SELECT' && undoRedo) {
+      if (args.mode === 'ACTIVE' && undoRedo) {
         if (key === 'z' && !event.shiftKey && undoRedo.canUndo) {
           event.preventGridDefault()
           event.preventDefault()
@@ -726,7 +734,7 @@ export function SpecEditor({
         }
       }
 
-      if (args.mode !== 'SELECT' || !['c', 'x', 'v'].includes(key)) return
+      if (args.mode !== 'ACTIVE' || !['c', 'x', 'v'].includes(key)) return
       if (clipboard === undefined && key === 'v') {
         event.preventGridDefault()
         return
@@ -750,7 +758,7 @@ export function SpecEditor({
           mode: args.mode,
           ctrlOrMeta: isMod,
           rowIdx: args.rowIdx,
-          colFromArgs: dataColumnIndex(args.column.key),
+          colFromArgs: args.column ? dataColumnIndex(args.column.key) : null,
           selection,
           dragSelection,
           displayRowCount,
@@ -779,13 +787,13 @@ export function SpecEditor({
         ref={gridRef}
         columns={columns}
         rows={gridRows}
-        rowKeyGetter={(row) => row.__rowNumber}
+        getRowKey={getRowKey}
         columnWidths={rdgColumnWidths}
         onColumnWidthsChange={handleColumnWidthsChange}
         rowHeight={rowHeightForRow}
         headerRowHeight={DEFAULT_HEIGHT}
         onRowsChange={handleRowsChange}
-        onSelectedCellChange={handleSelectedCellChange}
+        onActivePositionChange={handleActivePositionChange}
         onCellClick={handleCellClick}
         onCellDoubleClick={handleCellDoubleClick}
         onCellKeyDown={handleCellKeyDown}
