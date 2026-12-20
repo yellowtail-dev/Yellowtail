@@ -314,3 +314,104 @@ describe('テスト仕様書Sheetに対するTableの重ね合わせ', () => {
 function samePlace(a: SpecElement, b: SpecElement): boolean {
   return a.placement.row === b.placement.row && a.placement.column === b.placement.column
 }
+
+describe('TableのID検証', () => {
+  const options = {
+    tableId: 't', recordIdField: 'id', range: { top: 0, left: 0, bottom: 1, right: 1 },
+  }
+  const original = createSheet([
+    { value: 'id', attributes: {}, placement: { row: 0, column: 0 } },
+    { value: 'status', attributes: {}, placement: { row: 0, column: 1 } },
+    { id: 'key', value: 'x', attributes: {}, placement: { row: 1, column: 0 } },
+    { id: 'state', value: 'passed', attributes: { role: 'result' }, placement: { row: 1, column: 1 } },
+  ])
+
+  it('既存のElement IDが重複したら値や属性を変更せずに拒否する', () => {
+    const sheet = structuredClone(original)
+    sheet.elements[3].id = 'key'
+    const before = structuredClone(sheet)
+    expect(() => createTableFromRange(sheet, options)).toThrow('Duplicate element id: key')
+    expect(sheet).toEqual(before)
+  })
+
+  it('Table化後にElement IDが重複した場合も追加を拒否する', () => {
+    const table = createTableFromRange(original, options)
+    const duplicate = { ...table.elements[3], id: 'key' }
+    const invalid = { ...table, elements: [...table.elements.slice(0, 3), duplicate] }
+    expect(() => addTableRecord(invalid, 't', 'y')).toThrow('Duplicate element id: key')
+  })
+
+  it('ID列がある場合は旧データの既存IDも前後の空白を除いて比較する', () => {
+    const table = createTableFromRange(original, options)
+    // 旧版ではID列の値とレコードIDの両方に空白が残ることがあった。
+    const legacy = structuredClone(table)
+    legacy.elements[2].value = ' x '
+    const record = legacy.tables?.[0].records[0]
+    if (!record) throw new Error('Missing test record')
+    record.id = ' x '
+
+    expect(() => addTableRecord(legacy, 't', 'x')).toThrow('Duplicate record id: x')
+    expect(() => addTableRecord(legacy, 't', ' x ')).toThrow('Duplicate record id: x')
+    expect(record.id).toBe(' x ')
+  })
+
+  it('ID列がない場合は前後の空白を含めてIDを区別する', () => {
+    const table = createTableFromRange(original, { tableId: 't', range: options.range })
+    expect(() => addTableRecord(table, 't', '  ')).toThrow('Missing record id')
+    const first = addTableRecord(table, 't', ' x ')
+    const second = addTableRecord(first, 't', 'x')
+    expect(readTableRecords(second, 't').map((record) => record.id)).toEqual(['R1', ' x ', 'x'])
+    expect(() => addTableRecord(second, 't', ' x ')).toThrow('Duplicate record id:  x ')
+  })
+
+  it('ID列がない場合はundefinedという列名も通常の値として扱う', () => {
+    const sheet = structuredClone(original)
+    sheet.elements[0].value = 'undefined'
+    const table = createTableFromRange(sheet, { tableId: 't', range: options.range })
+    const added = addTableRecord(table, 't', 'new', { undefined: 'data' })
+    expect(readTableRecords(added, 't').at(-1)?.values.undefined).toBe('data')
+  })
+
+  it('ID列の入力値は前後の空白を除いて照合し、セルの原文は保持する', () => {
+    const table = createTableFromRange(original, options)
+    const added = addTableRecord(table, 't', 'y', { id: ' y ' })
+    expect(readTableRecords(added, 't').at(-1)).toMatchObject({ id: 'y', values: { id: ' y ' } })
+  })
+
+  it('追加時にも空白を除いて空ID・重複IDを判定し、解除後に再作成できる', () => {
+    const table = createTableFromRange(original, options)
+    expect(table.tables?.[0].records[0].cells).toEqual({ id: 'key', status: 'state' })
+    expect(() => addTableRecord(table, 't', '')).toThrow('Missing record id')
+    expect(() => addTableRecord(table, 't', '  ')).toThrow('Missing record id')
+    expect(() => addTableRecord(table, 't', ' x ')).toThrow('Duplicate record id: x')
+    const added = addTableRecord(table, 't', ' y ', { id: 'y', status: 'pending' })
+    expect(readTableRecords(added, 't')[1]).toEqual({ id: 'y', values: { id: 'y', status: 'pending' } })
+    const rebuilt = createTableFromRange(dissolveTable(added, 't'), {
+      ...options, range: { ...options.range, bottom: 2 },
+    })
+    expect(readTableRecords(rebuilt, 't')).toEqual(readTableRecords(added, 't'))
+  })
+})
+
+it('Objectと同名の列でも明示値と空文字をTable化・追加・JSON変換で保持する', () => {
+  const headers = ['id', '__proto__', 'constructor', 'toString']
+  const rows = [headers, ['x', 'a', 'b', 'c']]
+  const sheet = createSheet(rows.flatMap((cells, row) =>
+    cells.map((value, column) => ({ value, attributes: {}, placement: { row, column } })),
+  ))
+  let table = createTableFromRange(sheet, {
+    tableId: 't', recordIdField: 'id', range: { top: 0, left: 0, bottom: 1, right: 3 },
+  })
+  table = addTableRecord(table, 't', 'y', { ['__proto__']: 'd' })
+  table = addTableRecord(table, 't', 'z', { constructor: 'e', toString: 'f' })
+  const expected = [
+    ['x', 'a', 'b', 'c'],
+    ['y', 'd', '', ''],
+    ['z', '', 'e', 'f'],
+  ]
+  expect(table.elements.slice(4).map((cell) => cell.value)).toEqual(expected.flat())
+  const records = readTableRecords(table, 't')
+  expect(records.map(({ values }) => headers.map((key) => values[key]))).toEqual(expected)
+  expect(readTableRecords(JSON.parse(JSON.stringify(table)), 't')).toEqual(records)
+  expect(JSON.parse(JSON.stringify(records))).toEqual(records)
+})
