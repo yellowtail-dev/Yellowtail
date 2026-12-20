@@ -1,4 +1,4 @@
-import type { ElementPlacement, Sheet, SpecElement } from './sheet'
+import { findDuplicateElementIds, type ElementPlacement, type Sheet, type SpecElement } from './sheet'
 
 /**
  * Tableは既存Elementに重ねる構造で、Element IDだけを参照する。
@@ -67,6 +67,11 @@ function replaceTable(sheet: Sheet, table: TableDefinition): Sheet {
   }
 }
 
+// JSON復元後の通常オブジェクトでも、継承したプロパティを列として扱わない。
+function fieldValue(values: Record<string, string>, key: string): string | undefined {
+  return Object.hasOwn(values, key) ? values[key] : undefined
+}
+
 function elementIdFor(tableId: string, recordId: string, fieldId: string): string {
   return `${tableId}/${recordId}/${fieldId}`
 }
@@ -81,7 +86,12 @@ export function createTableFromRange(sheet: Sheet, options: CreateTableOptions):
     throw new Error(`Duplicate table id: ${tableId}`)
   }
 
-  const usedIds = new Set(sheet.elements.flatMap((element) => (element.id === undefined ? [] : [element.id])))
+  const usedIds = new Set<string>()
+  for (const { id } of sheet.elements) {
+    if (id === undefined) continue
+    if (usedIds.has(id)) throw new Error(`Duplicate element id: ${id}`)
+    usedIds.add(id)
+  }
   const elements = [...sheet.elements]
   const at = (row: number, column: number) =>
     elements.findIndex((element) => samePlacement(element.placement, row, column))
@@ -129,7 +139,7 @@ export function createTableFromRange(sheet: Sheet, options: CreateTableOptions):
       throw new Error(`Duplicate record id: ${recordId}`)
     }
 
-    const cells: Record<string, string> = {}
+    const cells: Record<string, string> = Object.create(null)
     fields.forEach((field, i) => {
       if (indexes[i] >= 0) cells[field.id] = ensureId(indexes[i], elementIdFor(tableId, recordId, field.id))
     })
@@ -162,7 +172,7 @@ export function applyFieldAttributes(
 function fieldAttributesFor(table: TableDefinition, elementId: string): Record<string, string> {
   for (const record of table.records) {
     for (const field of table.fields) {
-      if (record.cells[field.id] === elementId) return field.attributes
+      if (fieldValue(record.cells, field.id) === elementId) return field.attributes
     }
   }
   return {}
@@ -182,9 +192,9 @@ export function readTableRecords(sheet: Sheet, tableId: string): TableRecordView
   const table = findTable(sheet, tableId)
   const byId = new Map(sheet.elements.map((element) => [element.id, element]))
   return table.records.map((record) => {
-    const values: Record<string, string> = {}
+    const values: Record<string, string> = Object.create(null)
     for (const field of table.fields) {
-      const elementId = record.cells[field.id]
+      const elementId = fieldValue(record.cells, field.id)
       values[field.id] = elementId === undefined ? '' : (byId.get(elementId)?.value ?? '')
     }
     return { id: record.id, values }
@@ -198,21 +208,25 @@ export function readTableRecords(sheet: Sheet, tableId: string): TableRecordView
 export function addTableRecord(
   sheet: Sheet,
   tableId: string,
-  recordId: string,
+  requestedId: string,
   values: Record<string, string> = {},
 ): Sheet {
   const table = findTable(sheet, tableId)
+  const recordId = table.recordIdField === undefined ? requestedId : requestedId.trim()
+  if (recordId.trim() === '') throw new Error('Missing record id')
   if (table.records.some((record) => record.id === recordId)) {
     throw new Error(`Duplicate record id: ${recordId}`)
   }
   for (const fieldId of Object.keys(values)) findField(table, fieldId)
-  if (
-    table.recordIdField !== undefined &&
-    values[table.recordIdField] !== undefined &&
-    values[table.recordIdField] !== recordId
-  ) {
-    throw new Error(`Record id does not match field: ${table.recordIdField}`)
+  if (table.recordIdField !== undefined) {
+    const suppliedId = fieldValue(values, table.recordIdField)
+    if (suppliedId !== undefined && suppliedId.trim() !== recordId) {
+      throw new Error(`Record id does not match field: ${table.recordIdField}`)
+    }
   }
+
+  const [duplicate] = findDuplicateElementIds(sheet)
+  if (duplicate !== undefined) throw new Error(`Duplicate element id: ${duplicate}`)
 
   const byId = new Map(sheet.elements.map((element) => [element.id, element]))
   const tableElements = [
@@ -225,7 +239,7 @@ export function addTableRecord(
   // 表示位置は見た目の情報に限り、新しいRecordはTableの下に配置する。
   let row = Math.max(-1, ...tableElements.map((element) => element.placement.row)) + 1
   const columnOf = (field: TableField, index: number): number => {
-    const ids = [field.headerElementId, ...table.records.map((record) => record.cells[field.id])]
+    const ids = [field.headerElementId, ...table.records.map((record) => fieldValue(record.cells, field.id))]
     for (const id of ids) {
       const element = id === undefined ? undefined : byId.get(id)
       if (element !== undefined) return element.placement.column
@@ -242,12 +256,12 @@ export function addTableRecord(
     row += 1
   }
 
-  const cells: Record<string, string> = {}
+  const cells: Record<string, string> = Object.create(null)
   const newElements: SpecElement[] = table.fields.map((field, index) => {
     const id = elementIdFor(tableId, recordId, field.id)
     if (byId.has(id)) throw new Error(`Duplicate element id: ${id}`)
     cells[field.id] = id
-    const value = values[field.id] ?? (field.id === table.recordIdField ? recordId : '')
+    const value = fieldValue(values, field.id) ?? (field.id === table.recordIdField ? recordId : '')
     return { value, attributes: {}, id, placement: { row, column: columns[index] } }
   })
 
