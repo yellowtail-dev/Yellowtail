@@ -37,6 +37,50 @@ function freeEditedTestSpec(): Sheet {
 
 const range = { top: 2, left: 1, bottom: 4, right: 5 }
 
+describe('addTableRecord', () => {
+  it('1列135,000件の既存値を保持して末尾に追加する', () => {
+    const count = 135_000
+    const elements = Array.from({ length: count }, (_, row) => ({
+      id: `cell-${row}`,
+      value: String(row),
+      attributes: {},
+      placement: { row, column: 2 },
+    }))
+    const records = elements.map(({ id, value }) => ({ id: value, cells: { name: id } }))
+    const sheet: Sheet = {
+      elements,
+      tables: [{ id: 't', fields: [{ id: 'name', attributes: {} }], records }],
+    }
+
+    const result = addTableRecord(sheet, 't', 'next', { name: '追加' })
+    const updated = result.tables?.[0].records
+    expect(updated).toHaveLength(count + 1)
+    expect(result.elements).toHaveLength(count + 1)
+    expect(result.elements.slice(0, count).every((cell, row) => cell.value === String(row))).toBe(true)
+    expect(updated?.at(-1)?.id).toBe('next')
+    expect(result.elements.at(-1)).toMatchObject({
+      id: updated?.at(-1)?.cells.name,
+      value: '追加',
+      placement: { row: count, column: 2 },
+    })
+  })
+
+  it('途中の空き行を埋めず、最下行の次に追加する', () => {
+    const sheet: Sheet = {
+      elements: [
+        { id: 'a', value: 'A', attributes: {}, placement: { row: 8, column: 1 } },
+        { id: 'b', value: 'B', attributes: {}, placement: { row: 2, column: 1 } },
+      ],
+      tables: [{
+        id: 't',
+        fields: [{ id: 'name', attributes: {} }],
+        records: [{ id: '1', cells: { name: 'a' } }, { id: '2', cells: { name: 'b' } }],
+      }],
+    }
+    expect(addTableRecord(sheet, 't', '3').elements.at(-1)?.placement).toEqual({ row: 9, column: 1 })
+  })
+})
+
 describe('テスト仕様書Sheetに対するTableの重ね合わせ', () => {
   it('自由編集からTable化、属性設定、Record追加、Table解除までを確認する', () => {
     const original = freeEditedTestSpec()

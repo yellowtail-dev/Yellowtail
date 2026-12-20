@@ -215,15 +215,18 @@ export function addTableRecord(
   }
 
   const byId = new Map(sheet.elements.map((element) => [element.id, element]))
-  const tableElements = [
-    ...table.fields.map((field) => field.headerElementId),
-    ...table.records.flatMap((record) => Object.values(record.cells)),
-  ].flatMap((id) => {
-    const element = id === undefined ? undefined : byId.get(id)
-    return element === undefined ? [] : [element]
-  })
   // 表示位置は見た目の情報に限り、新しいRecordはTableの下に配置する。
-  let row = Math.max(-1, ...tableElements.map((element) => element.placement.row)) + 1
+  let lastRow = -1
+  const includeRow = (id: string | undefined) => {
+    if (id === undefined) return
+    const element = byId.get(id)
+    if (element !== undefined) lastRow = Math.max(lastRow, element.placement.row)
+  }
+  for (const field of table.fields) includeRow(field.headerElementId)
+  for (const record of table.records) {
+    for (const id of Object.values(record.cells)) includeRow(id)
+  }
+  let row = lastRow + 1
   const columnOf = (field: TableField, index: number): number => {
     const ids = [field.headerElementId, ...table.records.map((record) => record.cells[field.id])]
     for (const id of ids) {
