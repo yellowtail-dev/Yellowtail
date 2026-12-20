@@ -212,9 +212,10 @@ export function addTableRecord(
   values: Record<string, string> = {},
 ): Sheet {
   const table = findTable(sheet, tableId)
-  const recordId = table.recordIdField === undefined ? requestedId : requestedId.trim()
+  const normalizeId = (id: string) => table.recordIdField === undefined ? id : id.trim()
+  const recordId = normalizeId(requestedId)
   if (recordId.trim() === '') throw new Error('Missing record id')
-  if (table.records.some((record) => record.id === recordId)) {
+  if (table.records.some((record) => normalizeId(record.id) === recordId)) {
     throw new Error(`Duplicate record id: ${recordId}`)
   }
   for (const fieldId of Object.keys(values)) findField(table, fieldId)

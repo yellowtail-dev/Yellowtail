@@ -297,6 +297,43 @@ describe('TableのID検証', () => {
     expect(() => addTableRecord(invalid, 't', 'y')).toThrow('Duplicate element id: key')
   })
 
+  it('ID列がある場合は旧データの既存IDも前後の空白を除いて比較する', () => {
+    const table = createTableFromRange(original, options)
+    // 旧版ではID列の値とレコードIDの両方に空白が残ることがあった。
+    const legacy = structuredClone(table)
+    legacy.elements[2].value = ' x '
+    const record = legacy.tables?.[0].records[0]
+    if (!record) throw new Error('Missing test record')
+    record.id = ' x '
+
+    expect(() => addTableRecord(legacy, 't', 'x')).toThrow('Duplicate record id: x')
+    expect(() => addTableRecord(legacy, 't', ' x ')).toThrow('Duplicate record id: x')
+    expect(record.id).toBe(' x ')
+  })
+
+  it('ID列がない場合は前後の空白を含めてIDを区別する', () => {
+    const table = createTableFromRange(original, { tableId: 't', range: options.range })
+    expect(() => addTableRecord(table, 't', '  ')).toThrow('Missing record id')
+    const first = addTableRecord(table, 't', ' x ')
+    const second = addTableRecord(first, 't', 'x')
+    expect(readTableRecords(second, 't').map((record) => record.id)).toEqual(['R1', ' x ', 'x'])
+    expect(() => addTableRecord(second, 't', ' x ')).toThrow('Duplicate record id:  x ')
+  })
+
+  it('ID列がない場合はundefinedという列名も通常の値として扱う', () => {
+    const sheet = structuredClone(original)
+    sheet.elements[0].value = 'undefined'
+    const table = createTableFromRange(sheet, { tableId: 't', range: options.range })
+    const added = addTableRecord(table, 't', 'new', { undefined: 'data' })
+    expect(readTableRecords(added, 't').at(-1)?.values.undefined).toBe('data')
+  })
+
+  it('ID列の入力値は前後の空白を除いて照合し、セルの原文は保持する', () => {
+    const table = createTableFromRange(original, options)
+    const added = addTableRecord(table, 't', 'y', { id: ' y ' })
+    expect(readTableRecords(added, 't').at(-1)).toMatchObject({ id: 'y', values: { id: ' y ' } })
+  })
+
   it('追加時にも空白を除いて空ID・重複IDを判定し、解除後に再作成できる', () => {
     const table = createTableFromRange(original, options)
     expect(table.tables?.[0].records[0].cells).toEqual({ id: 'key', status: 'state' })
