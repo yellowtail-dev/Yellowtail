@@ -210,7 +210,7 @@ function pressShortcut(
   const promise = handleGridClipboardKeyDown(
     {
       key,
-      mode: 'SELECT',
+      mode: 'ACTIVE',
       ctrlOrMeta: true,
       rowIdx,
       colFromArgs,
@@ -503,7 +503,7 @@ describe('Acceptance (#79): 列見出しへの貼り付けで負の座標が混�
     const promise = handleGridClipboardKeyDown(
       {
         key: 'v',
-        mode: 'SELECT',
+        mode: 'ACTIVE',
         ctrlOrMeta: true,
         rowIdx,
         colFromArgs,
@@ -897,5 +897,33 @@ describe('Acceptance (#56): コピー範囲の空セルと外部テキストの�
     expect((await paste.promise)?.ok).toBe(true)
     expect([0, 1, 2, 3].map(r => harness.getCell(r, 1))).toEqual(expected)
     expect(harness.getCell(0, 2)).toBe('c1')
+  })
+
+  it.each(['c', 'x', 'v'] as const)('EDIT モード中は Ctrl+%s を横取りしない', (key) => {
+    const harness = createEditorHarness([[0, 0, 'original']])
+    const writeText = vi.fn(async () => {})
+    const readText = vi.fn(async () => 'pasted')
+    let prevented = false
+    const result = handleGridClipboardKeyDown(
+      {
+        key,
+        mode: 'EDIT',
+        ctrlOrMeta: true,
+        rowIdx: 0,
+        colFromArgs: 0,
+        selection: { kind: 'cell', row: 0, col: 0 },
+        displayRowCount: 3,
+        displayColCount: 3,
+        preventGridDefault: () => {
+          prevented = true
+        },
+      },
+      harness.createContext({ writeText, readText }),
+    )
+    expect(result).toBeNull()
+    expect(prevented).toBe(false)
+    expect(writeText).not.toHaveBeenCalled()
+    expect(readText).not.toHaveBeenCalled()
+    expect(harness.getCell(0, 0)).toBe('original')
   })
 })
